@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { orders as api, customers as custApi, products as prodApi } from '../api/client'
 import { inr, fmtDate, orderStatusClass, payStatusClass, titleCase } from '../lib/format'
 import { useToast } from '../context/ToastContext'
@@ -55,12 +56,13 @@ export default function Orders() {
   const [prods, setProds] = useState([])
   const [sideLoaded, setSideLoaded] = useState(false)
 
-  const [q, setQ] = useState('')
+  const [searchParams] = useSearchParams()
+  const [q, setQ] = useState(() => searchParams.get('q') || '')
   const [statusFilter, setStatusFilter] = useState('all')
 
   // Debounced search needle — `q` updates on each keystroke, `debouncedQ`
   // lags by SEARCH_DEBOUNCE_MS so we don't re-hit Mongo on every letter.
-  const [debouncedQ, setDebouncedQ] = useState('')
+  const [debouncedQ, setDebouncedQ] = useState(() => searchParams.get('q') || '')
 
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(EMPTY)
@@ -82,6 +84,13 @@ export default function Orders() {
     const id = setTimeout(() => setDebouncedQ(q), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(id)
   }, [q])
+
+  // Sync search when navigated here from the topbar global search
+  useEffect(() => {
+    const urlQ = searchParams.get('q') || ''
+    setQ(urlQ)
+    setDebouncedQ(urlQ)
+  }, [searchParams])
 
   // Reset to page 1 whenever the user narrows the result set — otherwise
   // changing the filter while on page 5 can leave the table empty.

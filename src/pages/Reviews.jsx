@@ -151,7 +151,7 @@ export default function Reviews() {
                     <div>
                       <div className="p-name">{r.name}</div>
                       <div className="p-sub">
-                        on {productNameById[r.productId] || r.productId}
+                        on {r.productName || productNameById[r.productId] || r.productId}
                       </div>
                     </div>
                   </div>

@@ -134,9 +134,11 @@ export default function Inventory() {
 
   async function doRestock(e) {
     e.preventDefault()
+    const amount = Math.floor(Number(qty))
+    if (!amount || amount < 1) return toast.bad('Quantity must be 1 or more')
     setSaving(true)
     try {
-      await api.restock(restockRow.id, Number(qty) || 0)
+      await api.restock(restockRow.id, amount)
       toast.ok('Stock updated')
       setRestockRow(null); setAllLoaded(false); load()
     } catch (e) { toast.bad(e.message) } finally { setSaving(false) }
@@ -376,7 +378,7 @@ export default function Inventory() {
             </div>
             <div className="field full">
               <label>Quantity to add</label>
-              <input type="number" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus />
+              <input type="number" min="1" step="1" value={qty} onChange={(e) => setQty(e.target.value)} onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === '+') e.preventDefault() }} autoFocus />
             </div>
           </form>
         </Modal>

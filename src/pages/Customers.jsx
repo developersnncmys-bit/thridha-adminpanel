@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { customers as api } from '../api/client'
 import { inr, inrK, segmentClass } from '../lib/format'
 import { useToast } from '../context/ToastContext'
@@ -14,11 +15,12 @@ const SEARCH_DEBOUNCE_MS = 300
 
 export default function Customers() {
   const toast = useToast()
+  const [searchParams] = useSearchParams()
   const [rows, setRows] = useState(null)
   const [total, setTotal] = useState(0)
   const [stats, setStats] = useState(null)
-  const [q, setQ] = useState('')
-  const [debouncedQ, setDebouncedQ] = useState('')
+  const [q, setQ] = useState(() => searchParams.get('q') || '')
+  const [debouncedQ, setDebouncedQ] = useState(() => searchParams.get('q') || '')
   const [segFilter, setSegFilter] = useState('all')
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(EMPTY)
@@ -33,6 +35,13 @@ export default function Customers() {
     const id = setTimeout(() => setDebouncedQ(q), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(id)
   }, [q])
+
+  // Sync search when navigated here from the topbar global search
+  useEffect(() => {
+    const urlQ = searchParams.get('q') || ''
+    setQ(urlQ)
+    setDebouncedQ(urlQ)
+  }, [searchParams])
 
   useEffect(() => { setPage(1) }, [debouncedQ, segFilter])
 

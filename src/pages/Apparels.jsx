@@ -67,6 +67,7 @@ export default function Apparels() {
 
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(EMPTY)
+  const [colorGroups, setColorGroups] = useState([])
   const [saving, setSaving] = useState(false)
   const [confirm, setConfirm] = useState(null)
   const [confirmSave, setConfirmSave] = useState(false)
@@ -245,12 +246,15 @@ export default function Apparels() {
         ? sizes.reduce((sum, s) => sum + s.stock, 0)
         : Number(full.stock) || 0
 
+    const resolvedStatus =
+      full.status === 'out_of_stock' && derivedStock > 0 ? 'active' : (full.status || 'active')
     setForm({
       ...EMPTY,
       ...full,
       price: full.price ?? '',
       mrp: full.mrp ?? '',
       stock: derivedStock,
+      status: resolvedStatus,
       sizes: colorSizes.length > 0 ? [] : sizes,
       colorSizes,
       badges: Array.isArray(full.badges) ? full.badges.filter((b) => BADGES.some((x) => x.key === b)) : [],
@@ -288,11 +292,11 @@ export default function Apparels() {
   // this when BOTH values are filled — mid-typing feedback is noisy.
   const priceNum = Number(form.price) || 0
   const mrpNum = Number(form.mrp) || 0
-  // MRP equal to the selling price is allowed — zero-discount items still
-  // need an MRP on file; the storefront hides the strike-through whenever
-  // the two values match.
   const mrpInvalid = priceNum > 0 && mrpNum > 0 && mrpNum < priceNum
   const distinctColors = getDistinctColors()
+  // form.stock is auto-computed from the size grids; lock status to
+  // out_of_stock when it reaches 0.
+  const stockIsZero = form.stock === 0
   // Hide global price/MRP/stock and show per-colour pricing when 2+ colours defined.
   const isMultiColor = distinctColors.length > 1
   const effectiveMrpInvalid = !isMultiColor && mrpInvalid
@@ -301,6 +305,16 @@ export default function Apparels() {
     if (e && e.preventDefault) e.preventDefault()
     if (!form.name.trim()) return toast.bad('Apparel name is required')
     if (effectiveMrpInvalid) return toast.bad('MRP cannot be less than the selling price')
+    // A colour was added and named but no photo was uploaded for it.
+    // form.images never receives photoless groups (ColorVariants strips them),
+    // so without this check the colour is silently discarded on save.
+    const missingPhoto = colorGroups
+      .filter((g) => g.colorValue && g.urls.length === 0)
+      .map((g) => g.colorValue.split('|')[0].trim())
+    if (missingPhoto.length > 0) {
+      const label = missingPhoto.length === 1 ? `"${missingPhoto[0]}"` : missingPhoto.map((n) => `"${n}"`).join(', ')
+      return toast.bad(`Upload at least one photo for colour ${label} before saving.`)
+    }
     if (editing && editing.id) setConfirmSave(true)
     else doSave()
   }
@@ -343,7 +357,7 @@ export default function Apparels() {
         colorSizes,
         images,
         image: images[0]?.url || '',
-        status: aggregate === 0 && form.status === 'active' ? 'out_of_stock' : form.status,
+        status: aggregate === 0 ? 'out_of_stock' : form.status,
         faqs: (form.faqs || [])
           .map((f) => ({ q: (f.q || '').trim(), a: (f.a || '').trim() }))
           .filter((f) => f.q || f.a),
@@ -480,6 +494,7 @@ export default function Apparels() {
                 key={editing?.id || 'new'}
                 images={form.images || []}
                 onChange={(imgs) => setForm((f) => ({ ...f, images: imgs, image: imgs[0]?.url || '' }))}
+                onGroupsChange={setColorGroups}
               />
               <span className="img-hint">
                 Add a colour, then upload images for that colour. The first image of the first colour is the primary hero.
@@ -495,17 +510,19 @@ export default function Apparels() {
               <div className="form-grid form-grid-3">
                 <div className="field">
                   <label>Selling price (₹)</label>
-                  <input type="number" value={form.price} onChange={set('price')} placeholder="6900" />
+                  <input type="number" min="0" value={form.price} onChange={set('price')} placeholder="6900" onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === '+') e.preventDefault() }} />
                 </div>
                 <div className="field">
                   <label>MRP (₹)</label>
                   <input
                     type="number"
+                    min="0"
                     value={form.mrp}
                     onChange={set('mrp')}
                     placeholder="8500"
                     aria-invalid={effectiveMrpInvalid}
                     style={effectiveMrpInvalid ? { borderColor: '#c62828', boxShadow: '0 0 0 1px rgba(198,40,40,0.25)' } : undefined}
+                    onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === '+') e.preventDefault() }}
                   />
                   {effectiveMrpInvalid && (
                     <span
@@ -599,6 +616,7 @@ export default function Apparels() {
                               value={getColorPrice(color, 'price')}
                               placeholder={`Default: ₹${form.price || 0}`}
                               onChange={(e) => setColorPrice(color, 'price', e.target.value)}
+                              onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === '+') e.preventDefault() }}
                               style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #e5e5ea', borderRadius: 6 }}
                             />
                           </div>
@@ -610,6 +628,7 @@ export default function Apparels() {
                               value={getColorPrice(color, 'mrp')}
                               placeholder={`Default: ₹${form.mrp || 0}`}
                               onChange={(e) => setColorPrice(color, 'mrp', e.target.value)}
+                              onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === '+') e.preventDefault() }}
                               style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #e5e5ea', borderRadius: 6 }}
                             />
                           </div>
@@ -671,11 +690,20 @@ export default function Apparels() {
 
             <div className="field full">
               <label>Status</label>
-              <select value={form.status} onChange={set('status')}>
+              <select
+                value={stockIsZero ? 'out_of_stock' : form.status}
+                onChange={set('status')}
+                disabled={stockIsZero}
+              >
                 <option value="active">Active</option>
                 <option value="draft">Draft</option>
-                <option value="out_of_stock">Out of stock</option>
+                {stockIsZero && <option value="out_of_stock">Out of stock</option>}
               </select>
+              {stockIsZero && (
+                <span style={{ display: 'block', marginTop: 4, fontSize: 11, color: '#8a8b96' }}>
+                  Automatically set to Out of stock when stock is 0.
+                </span>
+              )}
             </div>
 
             <div className="field full">

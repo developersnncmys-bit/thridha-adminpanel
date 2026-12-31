@@ -29,7 +29,7 @@ function fromGroups(groups) {
   return groups.flatMap((g) => g.urls.map((url) => ({ url, color: g.colorValue })))
 }
 
-export default function ColorVariants({ images = [], onChange }) {
+export default function ColorVariants({ images = [], onChange, onGroupsChange }) {
   const toast = useToast()
   // One ref per colour group — avoids <label> wrappers that can intercept
   // clicks from sibling buttons.
@@ -61,6 +61,9 @@ export default function ColorVariants({ images = [], onChange }) {
     const nextImages = fromGroups(newGroups.filter((g) => g.urls.length > 0))
     lastSentRef.current = nextImages
     onChange(nextImages)
+    // Report ALL groups (including photoless ones) so the parent can detect
+    // colours that were named but not yet given a photo and block save.
+    onGroupsChange?.(newGroups)
   }
 
   function addColor(e) {

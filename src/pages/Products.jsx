@@ -52,8 +52,9 @@ export default function Products() {
   const [cats, setCats] = useState([])
   const [occs, setOccs] = useState([])
   const [colorList, setColorList] = useState([])
-  const [q, setQ] = useState('')
-  const [debouncedQ, setDebouncedQ] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [q, setQ] = useState(() => searchParams.get('q') || '')
+  const [debouncedQ, setDebouncedQ] = useState(() => searchParams.get('q') || '')
   const [catFilter, setCatFilter] = useState('all')
 
   const [editing, setEditing] = useState(null)
@@ -76,13 +77,19 @@ export default function Products() {
   const [bulkBusy, setBulkBusy] = useState(false)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(false)
-  const [searchParams, setSearchParams] = useSearchParams()
   const reqIdRef = useRef(0)
 
   useEffect(() => {
     const id = setTimeout(() => setDebouncedQ(q), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(id)
   }, [q])
+
+  // Sync search when navigated here from the topbar global search
+  useEffect(() => {
+    const urlQ = searchParams.get('q') || ''
+    setQ(urlQ)
+    setDebouncedQ(urlQ)
+  }, [searchParams])
 
   useEffect(() => { setPage(1) }, [debouncedQ, catFilter])
 
@@ -196,12 +203,16 @@ export default function Products() {
     if (!images.length && full.image && full.image !== '🥻') {
       images = [{ url: full.image, color: full.color || '' }]
     }
+    const stockVal = full.stock ?? ''
+    const resolvedStatus =
+      full.status === 'out_of_stock' && Number(stockVal) > 0 ? 'active' : (full.status || 'active')
     setForm({
       ...EMPTY,
       ...full,
       price: full.price ?? '',
       mrp: full.mrp ?? '',
-      stock: full.stock ?? '',
+      stock: stockVal,
+      status: resolvedStatus,
       badges: Array.isArray(full.badges) ? full.badges.filter((b) => BADGES.some((x) => x.key === b)) : [],
       flags: Array.isArray(full.flags) ? full.flags.filter((f) => FLAGS.some((x) => x.key === f)) : [],
       images,
@@ -245,10 +256,10 @@ export default function Products() {
   // both values are filled — mid-typing feedback is noisy.
   const priceNum = Number(form.price) || 0
   const mrpNum = Number(form.mrp) || 0
-  // MRP equal to the selling price is allowed — zero-discount items still
-  // need an MRP on file; the storefront hides the strike-through whenever
-  // the two values match.
   const mrpInvalid = priceNum > 0 && mrpNum > 0 && mrpNum < priceNum
+  // When stock is explicitly set to 0, status is locked to out_of_stock
+  // automatically — no manual selection needed or allowed.
+  const stockIsZero = form.stock !== '' && Number(form.stock) === 0
 
   function onSaveClick(e) {
     if (e && e.preventDefault) e.preventDefault()
@@ -266,11 +277,13 @@ export default function Products() {
       const images = (form.images || [])
         .map((e) => ({ url: (e?.url || '').trim(), color: (e?.color || '').trim() }))
         .filter((e) => e.url && e.url !== '🥻')
+      const stockVal = Number(form.stock) || 0
       const payload = {
         ...form,
         price: Number(form.price) || 0,
         mrp: Number(form.mrp) || 0,
-        stock: Number(form.stock) || 0,
+        stock: stockVal,
+        status: stockVal === 0 ? 'out_of_stock' : form.status,
         images,
         image: images[0]?.url || '🥻',
         faqs: (form.faqs || [])
@@ -342,6 +355,14 @@ export default function Products() {
       headers.forEach((h, i) => { row[h] = cells[i] ?? '' })
       if (!row.name) { errors.push(`Row ${r + 1}: missing name — skipped`); continue }
 
+      const posNum = (v) => Math.max(0, Number(v) || 0)
+      const price = posNum(row.price)
+      const mrp = posNum(row.mrp)
+      const stock = Math.floor(posNum(row.stock))
+      if (mrp > 0 && price > 0 && mrp < price) {
+        errors.push(`Row ${r + 1}: MRP (${mrp}) is less than price (${price}) — skipped`)
+        continue
+      }
       const item = {
         name: row.name,
         category: row.category || '',
@@ -350,9 +371,9 @@ export default function Products() {
         weave: row.weave || '',
         region: row.region || '',
         description: row.description || '',
-        price: row.price ? Number(row.price) : 0,
-        mrp: row.mrp ? Number(row.mrp) : 0,
-        stock: row.stock ? Number(row.stock) : 0,
+        price,
+        mrp,
+        stock,
         status: row.status || 'active',
       }
       // Flags can be pipe- or slash-separated inside a single cell
@@ -597,17 +618,19 @@ export default function Products() {
             <div className="form-grid form-grid-3">
               <div className="field">
                 <label>Selling price (₹)</label>
-                <input type="number" value={form.price} onChange={set('price')} placeholder="18999" />
+                <input type="number" min="0" value={form.price} onChange={set('price')} placeholder="18999" onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === '+') e.preventDefault() }} />
               </div>
               <div className="field">
                 <label>MRP (₹)</label>
                 <input
                   type="number"
+                  min="0"
                   value={form.mrp}
                   onChange={set('mrp')}
                   placeholder="24999"
                   aria-invalid={mrpInvalid}
                   style={mrpInvalid ? { borderColor: '#c62828', boxShadow: '0 0 0 1px rgba(198,40,40,0.25)' } : undefined}
+                  onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === '+') e.preventDefault() }}
                 />
                 {mrpInvalid && (
                   <span
@@ -626,17 +649,26 @@ export default function Products() {
               </div>
               <div className="field">
                 <label>Stock</label>
-                <input type="number" value={form.stock} onChange={set('stock')} placeholder="12" />
+                <input type="number" min="0" value={form.stock} onChange={set('stock')} placeholder="12" onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === '+') e.preventDefault() }} />
               </div>
             </div>
 
             <div className="field full">
               <label>Status</label>
-              <select value={form.status} onChange={set('status')}>
+              <select
+                value={stockIsZero ? 'out_of_stock' : form.status}
+                onChange={set('status')}
+                disabled={stockIsZero}
+              >
                 <option value="active">Active</option>
                 <option value="draft">Draft</option>
-                <option value="out_of_stock">Out of stock</option>
+                {stockIsZero && <option value="out_of_stock">Out of stock</option>}
               </select>
+              {stockIsZero && (
+                <span style={{ display: 'block', marginTop: 4, fontSize: 11, color: '#8a8b96' }}>
+                  Automatically set to Out of stock when stock is 0.
+                </span>
+              )}
             </div>
 
             <div className="field full">
@@ -688,15 +720,6 @@ export default function Products() {
               <div className="field">
                 <label>Design No</label>
                 <input value={form.designNo} onChange={set('designNo')} placeholder="e.g. BRI36500" />
-              </div>
-              <div className="field">
-                <label>Color</label>
-                <ColorSelect
-                  value={form.color}
-                  options={colorList}
-                  onChange={(v) => setForm((f) => ({ ...f, color: v }))}
-                  placeholder="Select colour"
-                />
               </div>
               <div className="field">
                 <label>Work</label>

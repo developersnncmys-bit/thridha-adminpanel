@@ -12,8 +12,8 @@ const STATS = [
 export default function Login() {
   const { login } = useAuth()
   const nav = useNavigate()
-  const [email, setEmail] = useState('riya@vastrasarees.in')
-  const [password, setPassword] = useState('password')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [remember, setRemember] = useState(true)
   const [err, setErr] = useState('')
@@ -72,7 +72,7 @@ export default function Login() {
 
           {err && <div className="err-banner">{err}</div>}
 
-          <form onSubmit={submit}>
+          <form onSubmit={submit} autoComplete="off">
             <div className="field">
               <label>Email</label>
               <div className="input-wrap">
@@ -82,6 +82,7 @@ export default function Login() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@vastrasarees.in"
+                  autoComplete="off"
                   autoFocus
                   required
                 />
@@ -97,6 +98,7 @@ export default function Login() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
+                  autoComplete="new-password"
                   required
                 />
                 <button type="button" className="input-eye" onClick={() => setShow((s) => !s)} tabIndex={-1}>

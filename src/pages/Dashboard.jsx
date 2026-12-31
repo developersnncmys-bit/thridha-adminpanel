@@ -99,7 +99,7 @@ export default function Dashboard() {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).toUpperCase()
 
   const cards = [
-    { label: 'Total Revenue', value: inrK(s.allRevenue), Icon: IconRupee, delta: s.revDelta, series: s.revVals, cls: 'c-rev' },
+    { label: 'Total Revenue', value: inrK(s.revenue), Icon: IconRupee, delta: s.revDelta, series: s.revVals, cls: 'c-rev' },
     { label: 'Total Orders', value: s.orderCount, Icon: IconOrders, delta: s.ordDelta, series: s.ordSeries, cls: 'c-ord' },
     { label: 'Total Customers', value: s.customerCount, Icon: IconUsers, delta: s.custDelta, series: s.custSeries, cls: 'c-cus' },
     { label: 'Sarees in Stock', value: s.totalStock, Icon: IconBox, delta: s.stockDelta, series: s.stockSeries, cls: 'c-stk' },

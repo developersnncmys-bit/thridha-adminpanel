@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import ConfirmDialog from './ConfirmDialog'
 import { useAuth } from '../context/AuthContext'
-import { dashboard as dashboardApi, enquiries as enquiriesApi } from '../api/client'
-import { initials } from '../lib/format'
+import { dashboard as dashboardApi, enquiries as enquiriesApi, products as productsApi, orders as ordersApi, customers as customersApi } from '../api/client'
+import { initials, inr } from '../lib/format'
 import { thumb } from '../lib/image'
 import { IconSearch, IconPlus, IconBell, IconLogout } from './icons'
 
 // How often the topbar re-fetches enquiries so a new storefront submission
 // surfaces as a bell notification without the admin reloading the page.
 const ENQUIRY_POLL_MS = 60_000
+const SEARCH_DEBOUNCE_MS = 300
 
 function timeAgo(iso) {
   if (!iso) return ''
@@ -40,6 +41,14 @@ export default function Layout() {
   // Enquiries with status === 'new'. The bell shows the count + a short
   // dropdown preview; clicking a row jumps to /enquiry.
   const [newEnquiries, setNewEnquiries] = useState([])
+
+  // Global search state
+  const [searchQ, setSearchQ] = useState('')
+  const [debouncedSearchQ, setDebouncedSearchQ] = useState('')
+  const [searchResults, setSearchResults] = useState(null)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchRef = useRef(null)
 
   useEffect(() => {
     dashboardApi.pending()
@@ -73,6 +82,46 @@ export default function Layout() {
     return () => { document.body.style.overflow = '' }
   }, [open])
 
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearchQ(searchQ), SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(id)
+  }, [searchQ])
+
+  useEffect(() => {
+    const q = debouncedSearchQ.trim()
+    if (!q) { setSearchResults(null); return }
+    setSearchLoading(true)
+    Promise.all([
+      productsApi.list({ q, pageSize: 4 }).catch(() => null),
+      ordersApi.list({ q, pageSize: 4 }).catch(() => null),
+      customersApi.list({ q, pageSize: 4 }).catch(() => null),
+    ]).then(([p, o, c]) => {
+      setSearchResults({
+        sarees: p?.rows || [],
+        orders: o?.rows || [],
+        customers: c?.rows || [],
+      })
+      setSearchLoading(false)
+    })
+  }, [debouncedSearchQ])
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (searchRef.current && !searchRef.current.contains(e.target)) {
+        setSearchOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+
+  const goSearch = (path) => {
+    setSearchOpen(false)
+    setSearchQ('')
+    setSearchResults(null)
+    nav(path)
+  }
+
   const openEnquiry = () => {
     setBellOpen(false)
     nav('/enquiry')
@@ -86,9 +135,66 @@ export default function Layout() {
         <header className="topbar">
           <button className="icon-btn hamburger" onClick={() => setOpen((o) => !o)} aria-label="Toggle navigation">☰</button>
 
-          <div className="topbar-search">
+          <div className="topbar-search" ref={searchRef}>
             <IconSearch size={18} />
-            <input placeholder="Search sarees, orders, customers…" />
+            <input
+              placeholder="Search sarees, orders, customers…"
+              value={searchQ}
+              onChange={(e) => { setSearchQ(e.target.value); setSearchOpen(true) }}
+              onFocus={() => { if (searchQ.trim()) setSearchOpen(true) }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') { setSearchOpen(false); e.target.blur() }
+                if (e.key === 'Enter' && searchQ.trim()) goSearch(`/products?q=${encodeURIComponent(searchQ.trim())}`)
+              }}
+            />
+            {searchOpen && searchQ.trim() && (
+              <div className="search-drop card">
+                {searchLoading ? (
+                  <div className="search-drop-loading">Searching…</div>
+                ) : !searchResults || (!searchResults.sarees.length && !searchResults.orders.length && !searchResults.customers.length) ? (
+                  <div className="search-drop-empty">No results for &ldquo;{debouncedSearchQ}&rdquo;</div>
+                ) : (
+                  <>
+                    {searchResults.sarees.length > 0 && (
+                      <div className="search-section">
+                        <div className="search-section-head">Sarees</div>
+                        {searchResults.sarees.map((p) => (
+                          <button key={p._id || p.id} type="button" className="search-row" onClick={() => goSearch(`/products?q=${encodeURIComponent(debouncedSearchQ)}`)}>
+                            <span className="search-row-name">{p.name}</span>
+                            <span className="search-row-sub">{[p.category, p.price ? inr(p.price) : null].filter(Boolean).join(' · ')}</span>
+                          </button>
+                        ))}
+                        <button type="button" className="search-see-all" onClick={() => goSearch(`/products?q=${encodeURIComponent(debouncedSearchQ)}`)}>All sarees →</button>
+                      </div>
+                    )}
+                    {searchResults.orders.length > 0 && (
+                      <div className="search-section">
+                        <div className="search-section-head">Orders</div>
+                        {searchResults.orders.map((o) => (
+                          <button key={o._id || o.id} type="button" className="search-row" onClick={() => goSearch(`/orders?q=${encodeURIComponent(debouncedSearchQ)}`)}>
+                            <span className="search-row-name">{o.customer || o.id}</span>
+                            <span className="search-row-sub">{[o.id, o.status].filter(Boolean).join(' · ')}</span>
+                          </button>
+                        ))}
+                        <button type="button" className="search-see-all" onClick={() => goSearch(`/orders?q=${encodeURIComponent(debouncedSearchQ)}`)}>All orders →</button>
+                      </div>
+                    )}
+                    {searchResults.customers.length > 0 && (
+                      <div className="search-section">
+                        <div className="search-section-head">Customers</div>
+                        {searchResults.customers.map((c) => (
+                          <button key={c._id || c.id} type="button" className="search-row" onClick={() => goSearch(`/customers?q=${encodeURIComponent(debouncedSearchQ)}`)}>
+                            <span className="search-row-name">{c.name}</span>
+                            <span className="search-row-sub">{[c.email, c.city].filter(Boolean).join(' · ')}</span>
+                          </button>
+                        ))}
+                        <button type="button" className="search-see-all" onClick={() => goSearch(`/customers?q=${encodeURIComponent(debouncedSearchQ)}`)}>All customers →</button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="spacer" />
