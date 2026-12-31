@@ -440,7 +440,7 @@ export default function Apparels() {
               title="View details"
             >
               <div className="pc-media">
-                <span className="pc-sku">{p.id}</span>
+                <span className="pc-sku">{p.styleNo || p.id}</span>
                 <span className={`badge ${productStatusClass[p.status] || 'grey'} pc-status`}>{productStatusLabel[p.status] || p.status}</span>
                 {isImageSrc(p.image)
                   ? <img className="pc-img" src={thumb(p.image, 400)} alt={p.name} loading="lazy" />
@@ -478,7 +478,7 @@ export default function Apparels() {
       {editing && (
         <Modal
           title={editing.id ? 'Edit Apparel' : 'Add Apparel'}
-          subtitle={editing.id ? editing.id : 'Add a new apparel to your catalogue'}
+          subtitle={editing.id ? (editing.styleNo || editing.id) : 'Add a new apparel to your catalogue'}
           onClose={() => setEditing(null)}
           footer={
             <>
@@ -749,7 +749,7 @@ export default function Apparels() {
             <div className="form-grid">
               <div className="field">
                 <label>Style No</label>
-                <input value={form.styleNo} onChange={set('styleNo')} placeholder="e.g. KURTA-RANI-01" />
+                <input value={form.styleNo} onChange={set('styleNo')} placeholder="e.g. TDRS-0005" />
               </div>
               <div className="field">
                 <label>Design No</label>
