@@ -256,6 +256,10 @@ export default function Orders() {
     ensureSideData()
     setForm({ ...EMPTY, ...o, items: String(o.items ?? 1), amount: o.amount ?? '' })
     setEditing(o)
+    // Fetch the full order (address, phone, email excluded from the list response)
+    api.get(o.id)
+      .then((full) => setEditing((prev) => prev?.id === o.id ? { ...prev, ...full } : prev))
+      .catch(() => {})
   }
 
   // when a customer is picked on a new order, prefill their city
@@ -382,7 +386,22 @@ export default function Orders() {
                         <div><div className="p-name">{o.customer}</div><div className="p-sub">{o.city || '—'}</div></div>
                       </div>
                     </td>
-                    <td style={{ maxWidth: 200 }}>{o.product || '—'}</td>
+                    <td style={{ maxWidth: 220 }}>
+                      {Array.isArray(o.lineItems) && o.lineItems.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          {o.lineItems.map((it, i) => (
+                            <div key={i}>
+                              <div style={{ fontWeight: 500 }}>{it.name || it.productId}</div>
+                              {(it.size || it.colorId || it.color) && (
+                                <div style={{ fontSize: 11, color: 'var(--ink-soft)' }}>
+                                  {[it.size, it.colorId || it.color].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (o.product || '—')}
+                    </td>
                     <td className="num">{o.items}</td>
                     <td className="num" style={{ fontWeight: 700 }}>{inr(o.amount)}</td>
                     <td><span className={`badge ${payStatusClass[o.payment] || 'grey'}`}>{titleCase(o.payment)}</span></td>
@@ -501,6 +520,7 @@ export default function Orders() {
                   <tr style={{ color: 'var(--ink-soft)', textAlign: 'left' }}>
                     <th style={{ padding: '4px 8px 4px 0' }}>Product</th>
                     <th style={{ padding: '4px 8px' }}>Size</th>
+                    <th style={{ padding: '4px 8px' }}>Colour</th>
                     <th style={{ padding: '4px 8px', textAlign: 'right' }}>Qty</th>
                     <th style={{ padding: '4px 0 4px 8px', textAlign: 'right' }}>Unit price</th>
                   </tr>
@@ -515,12 +535,32 @@ export default function Orders() {
                       <td style={{ padding: '5px 8px' }}>
                         {it.size ? <span style={{ background: 'var(--bg-soft, #f5f5f5)', padding: '2px 6px', borderRadius: 3, fontWeight: 600 }}>{it.size}</span> : <span style={{ color: 'var(--ink-soft)' }}>—</span>}
                       </td>
+                      <td style={{ padding: '5px 8px' }}>
+                        {(it.colorId || it.color) ? <span style={{ background: 'var(--bg-soft, #f5f5f5)', padding: '2px 6px', borderRadius: 3, fontWeight: 600 }}>{it.colorId || it.color}</span> : <span style={{ color: 'var(--ink-soft)' }}>—</span>}
+                      </td>
                       <td style={{ padding: '5px 8px', textAlign: 'right' }}>{it.qty}</td>
                       <td style={{ padding: '5px 0 5px 8px', textAlign: 'right' }}>{inr(it.unitPrice)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {editing.id && (editing.address || editing.phone || editing.email) && (
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--line, #eee)' }}>
+              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Delivery details</div>
+              <div style={{ fontSize: 13, lineHeight: 1.7, color: 'var(--ink)' }}>
+                {editing.address?.line1 && <div>{editing.address.line1}</div>}
+                {editing.address?.line2 && <div>{editing.address.line2}</div>}
+                {(editing.address?.city || editing.address?.state || editing.address?.pincode) && (
+                  <div>
+                    {[editing.address.city, editing.address.state, editing.address.pincode].filter(Boolean).join(', ')}
+                  </div>
+                )}
+                {editing.address?.country && editing.address.country !== 'India' && <div>{editing.address.country}</div>}
+                {editing.phone && <div style={{ marginTop: 4 }}>📞 {editing.phone}</div>}
+                {editing.email && <div>✉ {editing.email}</div>}
+              </div>
             </div>
           )}
           {editing.id && editing.status !== 'cancelled' && (

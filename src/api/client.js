@@ -3,6 +3,24 @@
 //   1. VITE_API_URL if provided (dashboard env var or .env)
 //   2. Local backend on :5000 (dev via vite proxy, prod via direct URL)
 // Render is commented out for now — its deployed build lags the local one.
+
+const FRONTEND_URL = import.meta.env.VITE_FRONTEND_URL || ''
+const REVALIDATE_SECRET = import.meta.env.VITE_REVALIDATE_SECRET || ''
+
+// Fire-and-forget: tells the Next.js storefront to bust its ISR cache so
+// product changes (deletes, status changes) appear immediately.
+export async function revalidateFrontend() {
+  if (!FRONTEND_URL || !REVALIDATE_SECRET) return
+  try {
+    await fetch(`${FRONTEND_URL}/api/revalidate`, {
+      method: 'POST',
+      headers: { 'x-revalidate-secret': REVALIDATE_SECRET },
+    })
+  } catch {
+    // Non-critical — don't break the admin flow if the storefront is unreachable
+  }
+}
+
 const BASE =
   import.meta.env.VITE_API_URL ||
   //  (import.meta.env.PROD ? 'http://localhost:5000/api' : '/api')
@@ -235,6 +253,7 @@ export const orders = {
   // response `{ rows, total, page, pageSize, stats }`. Call with no args to
   // get the default first page (same shape).
   list: (params) => api.get(`/orders${qs(params)}`),
+  get: (id) => api.get(`/orders/${enc(id)}`),
   create: (d) => api.post('/orders', d),
   update: (id, d) => api.put(`/orders/${enc(id)}`, d),
   remove: (id) => api.del(`/orders/${enc(id)}`),

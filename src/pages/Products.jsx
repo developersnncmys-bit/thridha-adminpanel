@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { products as api, categories as catApi, occasions as occApi, colorways as colorApi } from '../api/client'
+import { products as api, categories as catApi, occasions as occApi, colorways as colorApi, revalidateFrontend } from '../api/client'
 import { inr, productStatusClass, productStatusLabel } from '../lib/format'
 import { isImageSrc, uploadImage, thumb } from '../lib/image'
 import { useToast } from '../context/ToastContext'
@@ -203,7 +203,9 @@ export default function Products() {
     if (!images.length && full.image && full.image !== '🥻') {
       images = [{ url: full.image, color: full.color || '' }]
     }
-    const stockVal = full.stock ?? ''
+    const rawStock = full.stock != null ? Number(full.stock) : null
+    const soldQty = Number(full.sold) || 0
+    const stockVal = rawStock != null ? Math.max(0, rawStock - soldQty) : ''
     const resolvedStatus =
       full.status === 'out_of_stock' && Number(stockVal) > 0 ? 'active' : (full.status || 'active')
     setForm({
@@ -292,7 +294,7 @@ export default function Products() {
       }
       if (editing.id) { await api.update(editing.id, payload); toast.ok('Saree updated') }
       else { await api.create(payload); toast.ok('Saree added') }
-      setEditing(null); setConfirmSave(false); load()
+      revalidateFrontend(); setEditing(null); setConfirmSave(false); load()
     } catch (e) { toast.bad(e.message) } finally { setSaving(false) }
   }
 
@@ -310,7 +312,7 @@ export default function Products() {
 
   async function doDelete() {
     setSaving(true)
-    try { await api.remove(confirm.id); toast.ok('Saree deleted'); setConfirm(null); load() }
+    try { await api.remove(confirm.id); revalidateFrontend(); toast.ok('Saree deleted'); setConfirm(null); load() }
     catch (e) { toast.bad(e.message) } finally { setSaving(false) }
   }
 
@@ -355,11 +357,24 @@ export default function Products() {
       headers.forEach((h, i) => { row[h] = cells[i] ?? '' })
       if (!row.name) { errors.push(`Row ${r + 1}: missing name — skipped`); continue }
 
-      const posNum = (v) => Math.max(0, Number(v) || 0)
-      const price = posNum(row.price)
-      const mrp = posNum(row.mrp)
-      const stock = Math.floor(posNum(row.stock))
-      if (mrp > 0 && price > 0 && mrp < price) {
+      const parsePositive = (v) => { const n = Number(v); return isNaN(n) || n <= 0 ? NaN : n }
+      const parseStock = (v) => { const n = Number(v); return isNaN(n) || n < 0 ? NaN : Math.floor(n) }
+      const price = parsePositive(row.price)
+      const mrp = parsePositive(row.mrp)
+      const stock = parseStock(row.stock)
+      if (isNaN(price)) {
+        errors.push(`Row ${r + 1}: price "${row.price}" must be a number greater than 0 — skipped`)
+        continue
+      }
+      if (isNaN(mrp)) {
+        errors.push(`Row ${r + 1}: MRP "${row.mrp}" must be a number greater than 0 — skipped`)
+        continue
+      }
+      if (isNaN(stock)) {
+        errors.push(`Row ${r + 1}: stock "${row.stock}" must be 0 or a positive whole number — skipped`)
+        continue
+      }
+      if (mrp < price) {
         errors.push(`Row ${r + 1}: MRP (${mrp}) is less than price (${price}) — skipped`)
         continue
       }

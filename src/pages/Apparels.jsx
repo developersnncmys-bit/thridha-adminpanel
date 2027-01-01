@@ -6,6 +6,7 @@ import {
   APPAREL_CATEGORIES as APPAREL_CATEGORY_FALLBACK,
   APPAREL_OCCASIONS,
   APPAREL_SIZE_OPTIONS,
+  revalidateFrontend,
 } from '../api/client'
 import { inr, productStatusClass, productStatusLabel } from '../lib/format'
 import { isImageSrc, thumb } from '../lib/image'
@@ -213,7 +214,7 @@ export default function Apparels() {
     if (!images.length && full.image) {
       images = [{ url: full.image, color: full.color || '' }]
     }
-    const sizes = Array.isArray(full.sizes)
+    let sizes = Array.isArray(full.sizes)
       ? full.sizes
           .filter((s) => APPAREL_SIZE_OPTIONS.includes(s.size) && (Number(s.stock) || 0) > 0)
           .map((s) => ({ size: s.size, stock: Number(s.stock) || 0 }))
@@ -246,14 +247,32 @@ export default function Apparels() {
         ? sizes.reduce((sum, s) => sum + s.stock, 0)
         : Number(full.stock) || 0
 
+    const soldQty = Number(full.sold) || 0
+    if (soldQty > 0 && derivedStock > 0) {
+      const ratio = Math.max(0, derivedStock - soldQty) / derivedStock
+      if (colorSizes.length > 0) {
+        colorSizes = colorSizes.map((cs) => ({
+          ...cs,
+          sizes: cs.sizes
+            .map((sz) => ({ ...sz, stock: Math.max(0, Math.round((sz.stock || 0) * ratio)) }))
+            .filter((sz) => sz.stock > 0),
+        })).filter((cs) => cs.sizes.length > 0)
+      } else if (sizes.length > 0) {
+        sizes = sizes
+          .map((s) => ({ ...s, stock: Math.max(0, Math.round(s.stock * ratio)) }))
+          .filter((s) => s.stock > 0)
+      }
+    }
+    const availableStock = Math.max(0, derivedStock - soldQty)
+
     const resolvedStatus =
-      full.status === 'out_of_stock' && derivedStock > 0 ? 'active' : (full.status || 'active')
+      full.status === 'out_of_stock' && availableStock > 0 ? 'active' : (full.status || 'active')
     setForm({
       ...EMPTY,
       ...full,
       price: full.price ?? '',
       mrp: full.mrp ?? '',
-      stock: derivedStock,
+      stock: availableStock,
       status: resolvedStatus,
       sizes: colorSizes.length > 0 ? [] : sizes,
       colorSizes,
@@ -304,6 +323,7 @@ export default function Apparels() {
   function onSaveClick(e) {
     if (e && e.preventDefault) e.preventDefault()
     if (!form.name.trim()) return toast.bad('Apparel name is required')
+    if (form.styleNo && form.styleNo.includes('-')) return toast.bad('Style number must not contain a hyphen (-). Use letters and numbers only (e.g. TDRS0005).')
     if (effectiveMrpInvalid) return toast.bad('MRP cannot be less than the selling price')
     // A colour was added and named but no photo was uploaded for it.
     // form.images never receives photoless groups (ColorVariants strips them),
@@ -364,7 +384,7 @@ export default function Apparels() {
       }
       if (editing.id) { await api.update(editing.id, payload); toast.ok('Apparel updated') }
       else { await api.create(payload); toast.ok('Apparel added') }
-      setEditing(null); setConfirmSave(false); load()
+      revalidateFrontend(); setEditing(null); setConfirmSave(false); load()
     } catch (e) { toast.bad(e.message) } finally { setSaving(false) }
   }
 
@@ -382,7 +402,7 @@ export default function Apparels() {
 
   async function doDelete() {
     setSaving(true)
-    try { await api.remove(confirm.id); toast.ok('Apparel deleted'); setConfirm(null); load() }
+    try { await api.remove(confirm.id); revalidateFrontend(); toast.ok('Apparel deleted'); setConfirm(null); load() }
     catch (e) { toast.bad(e.message) } finally { setSaving(false) }
   }
 
@@ -455,8 +475,15 @@ export default function Apparels() {
                 <p className="pc-desc">{p.description}</p>
                 <div className="pc-price">
                   <div>
-                    <span className="pc-now">{inr(p.price)}</span>
-                    {p.mrp > p.price && <span className="pc-mrp">{inr(p.mrp)}</span>}
+                    {(() => {
+                      const firstColor = (p.colorSizes || [])[0]
+                      const displayPrice = p.price || firstColor?.price || 0
+                      const displayMrp = p.mrp || firstColor?.mrp || 0
+                      return <>
+                        <span className="pc-now">{inr(displayPrice)}</span>
+                        {displayMrp > displayPrice && <span className="pc-mrp">{inr(displayMrp)}</span>}
+                      </>
+                    })()}
                   </div>
                   <div className="pc-stock">
                     <div className={p.stock === 0 ? 'red' : p.stock <= 5 ? 'amber' : 'green'}>{p.stock} in stock</div>
@@ -749,7 +776,7 @@ export default function Apparels() {
             <div className="form-grid">
               <div className="field">
                 <label>Style No</label>
-                <input value={form.styleNo} onChange={set('styleNo')} placeholder="e.g. TDRS-0005" />
+                <input value={form.styleNo} onChange={set('styleNo')} placeholder="e.g. TDRS0005 (no hyphens)" />
               </div>
               <div className="field">
                 <label>Design No</label>
