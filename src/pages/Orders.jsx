@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { orders as api, customers as custApi, products as prodApi } from '../api/client'
+import { orders as api, customers as custApi, products as prodApi, apparels as apparelsApi } from '../api/client'
 import { inr, fmtDate, orderStatusClass, payStatusClass, titleCase } from '../lib/format'
 import { useToast } from '../context/ToastContext'
 import Modal from '../components/Modal'
@@ -127,9 +127,10 @@ export default function Orders() {
     custApi.list({ pageSize: 'all' })
       .then((d) => setCusts(d?.rows || []))
       .catch(() => {})
-    prodApi.list()
-      .then((d) => setProds(Array.isArray(d) ? d : d?.rows || []))
-      .catch(() => {})
+    Promise.all([
+      prodApi.list().then((d) => Array.isArray(d) ? d : d?.rows || []).catch(() => []),
+      apparelsApi.list().then((d) => Array.isArray(d) ? d : d?.rows || []).catch(() => []),
+    ]).then(([p, a]) => setProds([...p, ...a]))
   }
 
   // Background full-table sweep. Chip counts come from the aggregation now,
@@ -491,6 +492,36 @@ export default function Orders() {
             <p style={{ fontSize: 12.5, color: 'var(--ink-soft)', marginTop: 6 }}>
               A matching entry is automatically added to the Payments ledger.
             </p>
+          )}
+          {editing.id && Array.isArray(editing.lineItems) && editing.lineItems.length > 0 && (
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--line, #eee)' }}>
+              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Order lines</div>
+              <table style={{ width: '100%', fontSize: 12.5, borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ color: 'var(--ink-soft)', textAlign: 'left' }}>
+                    <th style={{ padding: '4px 8px 4px 0' }}>Product</th>
+                    <th style={{ padding: '4px 8px' }}>Size</th>
+                    <th style={{ padding: '4px 8px', textAlign: 'right' }}>Qty</th>
+                    <th style={{ padding: '4px 0 4px 8px', textAlign: 'right' }}>Unit price</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {editing.lineItems.map((it, i) => (
+                    <tr key={i} style={{ borderTop: '1px solid var(--line, #eee)' }}>
+                      <td style={{ padding: '5px 8px 5px 0' }}>
+                        <div style={{ fontWeight: 500 }}>{it.name || it.productId}</div>
+                        <div style={{ color: 'var(--ink-soft)', fontSize: 11 }}>{it.productId}</div>
+                      </td>
+                      <td style={{ padding: '5px 8px' }}>
+                        {it.size ? <span style={{ background: 'var(--bg-soft, #f5f5f5)', padding: '2px 6px', borderRadius: 3, fontWeight: 600 }}>{it.size}</span> : <span style={{ color: 'var(--ink-soft)' }}>—</span>}
+                      </td>
+                      <td style={{ padding: '5px 8px', textAlign: 'right' }}>{it.qty}</td>
+                      <td style={{ padding: '5px 0 5px 8px', textAlign: 'right' }}>{inr(it.unitPrice)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {editing.id && editing.status !== 'cancelled' && (
             <div
